@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painel do Dono</title>
+<style>
+  :root{--bg:#0a1022;--card:#16203a;--line:rgba(255,255,255,.16);--acc:#ffb000;--txt:#f2f5ff;--dim:#9aa8c8;--ok:#3ddc84;--bad:#ff5a5a}
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--txt);font-family:system-ui,sans-serif;margin:0;padding:0 0 40px}
+  header{background:linear-gradient(90deg,#ffb000,#ff7a00);color:#14100a;padding:14px 16px;font-size:20px;font-weight:700;letter-spacing:.04em}
+  .wrap{padding:12px 14px}
+  .st{padding:10px 12px;border-radius:8px;background:var(--card);border:1px solid var(--line);margin-bottom:12px;font-size:16px}
+  .st b{color:var(--acc)}
+  h2{color:var(--acc);font-size:20px;margin:18px 0 6px;letter-spacing:.03em}
+  p.d{color:var(--dim);font-size:15px;margin:0 0 10px;line-height:1.35}
+  .sel{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:10px}
+  .sel button{background:var(--card);border:1px solid var(--line);color:var(--txt);padding:8px 2px;border-radius:6px;font-size:12px;font-weight:700}
+  .sel button.on{border-color:var(--acc);background:rgba(255,176,0,.15);color:var(--acc)}
+  input{width:100%;background:#0f1730;color:#fff;border:1px solid var(--line);border-radius:6px;padding:12px;font-size:18px;margin-bottom:10px}
+  .btn{display:block;width:100%;background:linear-gradient(#27375e,#1a2542);color:#fff;border:1px solid var(--line);border-radius:6px;padding:14px;font-size:18px;font-weight:700;margin-bottom:10px;text-align:left}
+  .btn.red{background:linear-gradient(#a02820,#701610)}
+  .res{margin-top:6px;padding:10px 12px;border-radius:8px;background:var(--card);border-left:4px solid #555;font-size:16px;min-height:44px;word-break:break-word}
+  .res.ok{border-left-color:var(--ok)} .res.bad{border-left-color:var(--bad)}
+  .lista{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:16px;line-height:1.7}
+  .lista div{border-bottom:1px solid var(--line);padding:3px 0}
+  .lista div:last-child{border:0}
+  small{color:var(--dim)}
+</style>
+</head>
+<body>
+<header>PAINEL DO DONO · SELOS</header>
+<div class="wrap">
+
+  <div class="st" id="conx">Conectando ao banco...</div>
+
+  <h2>Enviar selo</h2>
+  <p class="d">Escolha o selo, digite o ID da pessoa e toque em ENVIAR. Para você mesmo, toque em ENVIAR PARA MIM.</p>
+  <div class="sel" id="selos"></div>
+  <input id="id" inputmode="numeric" placeholder="ID DA PESSOA (ex: 44441870)" autocomplete="off">
+  <button class="btn" id="btnEnviar">ENVIAR PARA O ID ▶</button>
+  <button class="btn" id="btnMim">ENVIAR PARA MIM (61479257) ▶</button>
+  <div class="res" id="res1">Nenhuma ação ainda.</div>
+
+  <h2>Tirar selo</h2>
+  <p class="d">Remove o selo da pessoa pelo ID.</p>
+  <button class="btn red" id="btnTirar">TIRAR SELO DO ID ▶</button>
+
+  <h2>Quem tem selo</h2>
+  <p class="d">Lista atual, lida do banco em tempo real.</p>
+  <div class="lista" id="lista"><small>carregando...</small></div>
+
+</div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+(function(){
+  var DONO='61479257';
+  var LB={dono:'DONO',campeao:'CAMPEÃO',inf1:'INFLUENCIADOR',inf2:'INFLUENCIADOR DA EQUIPE',inf3:'INFLUENCIADOR VIP'};
+  var tipo=null;
+
+  function $(i){return document.getElementById(i)}
+  function setRes(el,txt,cls){el.textContent=txt;el.className='res '+(cls||'')}
+
+  // botões de selo
+  var selosDiv=$('selos');
+  Object.keys(LB).forEach(function(k){
+    var b=document.createElement('button');
+    b.textContent=LB[k].split(' ')[0];
+    b.title=LB[k];
+    b.onclick=function(){
+      tipo=k;
+      Array.prototype.forEach.call(selosDiv.children,function(c){c.classList.toggle('on',c===b)});
+    };
+    selosDiv.appendChild(b);
+  });
+
+  if(typeof firebase==='undefined'){
+    setRes($('res1'),'Biblioteca do Firebase não carregou. Confira a internet.','bad');
+    $('conx').innerHTML='<b>SEM CONEXÃO</b> com o banco (biblioteca não carregou)';
+    return;
+  }
+
+  var config={
+    apiKey:"AIzaSyDZlRkNQlCgm_PCh_cvlBbWzplXWR-Sjtc",
+    authDomain:"block-fire-fb275.firebaseapp.com",
+    databaseURL:"https://block-fire-fb275-default-rtdb.firebaseio.com",
+    projectId:"block-fire-fb275",
+    storageBucket:"block-fire-fb275.firebasestorage.app",
+    messagingSenderId:"554112950989",
+    appId:"1:554112950989:web:323e56fc3daafad5103f84"
+  };
+  firebase.initializeApp(config);
+  var db=firebase.database();
+  var online=false;
+
+  db.ref('.info/connected').on('value',function(s){
+    online=!!s.val();
+    $('conx').innerHTML=online?'<b>CONECTADO</b> ao banco de dados.':'<b>SEM CONEXÃO</b> no momento. Os envios vão falhar até conectar.';
+  });
+
+  // lista em tempo real
+  db.ref('social/verified').on('value',function(s){
+    var h='';
+    s.forEach(function(c){
+      var v=c.val();
+      var nome=(v===true||v===1)?'INFLUENCIADOR':(LB[v]||String(v));
+      h+='<div>'+c.key+' · '+nome+'</div>';
+    });
+    $('lista').innerHTML=h||'<small>ninguém com selo ainda</small>';
+  },function(e){
+    $('lista').innerHTML='<small>não consegui ler: '+(e.message||e.code)+'</small>';
+  });
+
+  function idValido(id){return /^\d{4,12}$/.test(id)}
+
+  // grava com tempo limite para não ficar travado
+  function gravar(id,valor,rotulo,el){
+    if(!online){setRes(el,'SEM CONEXÃO. Espere o status ficar CONECTADO e tente de novo.','bad');return}
+    setRes(el,'Enviando '+rotulo+'...','');
+    var ref=db.ref('social/verified/'+id);
+    var fim=new Promise(function(r){setTimeout(function(){r('timeout')},10000)});
+    var escrita=(valor===null?ref.remove():ref.set(valor)).then(function(){return 'ok'},function(e){return 'erro:'+(e.code||'')+' '+(e.message||'')});
+    Promise.race([escrita,fim]).then(function(r){
+      if(r==='ok'){setRes(el,'OK: '+rotulo+' gravado. O jogo mostra ao abrir ou entrar na sala.','ok')}
+      else if(r==='timeout'){setRes(el,'NÃO RESPONDEU em 10 s. Verifique a conexão e tente de novo.','bad')}
+      else{setRes(el,'Falhou: '+r.replace(/^erro:/,'')+'. Se disser permission, as regras do banco estão bloqueando.','bad')}
+    });
+  }
+
+  $('btnEnviar').onclick=function(){
+    var id=$('id').value.trim(),el=$('res1');
+    if(!idValido(id))return setRes(el,'ID inválido (só números, 4 a 12 dígitos).','bad');
+    if(!tipo)return setRes(el,'Escolha o selo primeiro.','bad');
+    gravar(id,tipo,'selo '+LB[tipo]+' para '+id,el);
+  };
+  $('btnMim').onclick=function(){
+    var el=$('res1');
+    if(!tipo)return setRes(el,'Escolha o selo primeiro.','bad');
+    gravar(DONO,tipo,'selo '+LB[tipo]+' para você ('+DONO+')',el);
+  };
+  $('btnTirar').onclick=function(){
+    var id=$('id').value.trim(),el=$('res1');
+    if(!idValido(id))return setRes(el,'Digite o ID da pessoa para tirar o selo.','bad');
+    gravar(id,null,'tirar selo de '+id,el);
+  };
+})();
+</script>
+</body>
+</html>
